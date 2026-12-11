@@ -5,9 +5,11 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 #include "capture/PinContextMenuModel.h"
+#include "capture/MarkupFontCatalog.h"
 #include "core/config/ConfigManager.h"
 #include "core/i18n/UiI18n.h"
 #include "core/translate/TranslationService.h"
+#include "core/utils/WinUtils.h"
 #include "capture/PinGroupManager.h"
 #include "capture/PinInputController.h"
 
@@ -283,6 +285,58 @@ std::vector<PinMenuItem> buildTranslateTargetSubmenuItems(const PinContextMenuSn
         zh, L"打开翻译引擎设置...", L"Open Translation Settings...");
     openSettingsItem.command = {PinMenuAction::OpenTranslateSettings, 0};
     sub.push_back(std::move(openSettingsItem));
+
+    return sub;
+}
+
+/// 构建「原位改字字体」子菜单项列表：精选高频字体置顶，其下「更多系统字体...」懒枚举全量字体
+/// （子项级联层级受 kMaxCascadeDepth=3 限制：根 -> 更多系统字体 -> 单个字体项，刚好触顶）
+std::vector<PinMenuItem> buildReplaceFontSubmenuItems(const PinContextMenuSnapshot& snap,
+                                                      const std::wstring& currentCustomFamily) {
+    const bool zh = snap.isChinese;
+    std::vector<PinMenuItem> sub;
+    const auto& curated = MarkupFontCatalog::curatedFonts();
+    sub.reserve(curated.size() + 8);
+
+    for (size_t i = 0; i < curated.size(); ++i) {
+        PinMenuItem item;
+        item.icon = CaptureIconId::PropTextStyleMenu;
+        // 第 0 项是「应用默认无衬线栈」：空家族名 = 跟随引擎 UiSans 语义，映射回 fontClass=0
+        item.isChecked = _wcsicmp(curated[i].familyName.c_str(), currentCustomFamily.c_str()) == 0;
+        item.label = zh ? curated[i].displayLabelZh : curated[i].displayLabelEn;
+        item.command.action = PinMenuAction::SetReplaceFontFamily;
+        item.command.param = static_cast<int>(i);
+        item.command.extraUtf8 = tools3000::core::WinUtils::wstringToUtf8(curated[i].familyName);
+        sub.push_back(std::move(item));
+    }
+
+    sub.push_back(makeSeparator());
+
+    // 「更多系统字体」级联面板：懒枚举剩余全量字体（首次点开才枚举一次并常驻 < 16KB 缓存）
+    const auto& extras = MarkupFontCatalog::extraSystemFonts();
+    PinMenuItem moreParent;
+    moreParent.icon = CaptureIconId::PropTextStyleMenu;
+    moreParent.label = tools3000::core::trWCstrFor(zh, L"更多系统字体...", L"More System Fonts...");
+    moreParent.submenu.reserve(extras.size() + 1);
+    if (extras.empty()) {
+        PinMenuItem emptyHint;
+        emptyHint.isSeparator = false;
+        emptyHint.icon = CaptureIconId::PropTextStyleMenu;
+        emptyHint.label = tools3000::core::trWCstrFor(zh, L"(无其他已安装字体)", L"(No other fonts installed)");
+        moreParent.submenu.push_back(std::move(emptyHint));
+    } else {
+        for (const auto& famName : extras) {
+            PinMenuItem item;
+            item.icon = CaptureIconId::PropTextStyleMenu;
+            item.isChecked = _wcsicmp(famName.c_str(), currentCustomFamily.c_str()) == 0;
+            item.label = famName;
+            item.command.action = PinMenuAction::SetReplaceFontFamilyExtra;
+            item.command.param = -1;
+            item.command.extraUtf8 = tools3000::core::WinUtils::wstringToUtf8(famName);
+            moreParent.submenu.push_back(std::move(item));
+        }
+    }
+    sub.push_back(std::move(moreParent));
 
     return sub;
 }
@@ -723,6 +777,16 @@ PinContextMenuData PinContextMenuBuilder::buildTranslateTargetMenu(const PinCont
     data.hasOpacitySlider = false;
     data.initialOpacity = snap.opacity;
     data.items = buildTranslateTargetSubmenuItems(snap);
+    return data;
+}
+
+PinContextMenuData PinContextMenuBuilder::buildReplaceFontMenu(const PinContextMenuSnapshot& snap,
+                                                               const std::wstring& currentCustomFamily) {
+    PinContextMenuData data;
+    data.hasHeaderBar = false;
+    data.hasOpacitySlider = false;
+    data.initialOpacity = snap.opacity;
+    data.items = buildReplaceFontSubmenuItems(snap, currentCustomFamily);
     return data;
 }
 

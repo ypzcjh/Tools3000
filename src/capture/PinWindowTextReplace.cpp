@@ -50,7 +50,8 @@ TextReplaceRenderSpec buildTextReplaceSpecForOverlay(const MarkupElement& el) {
     spec.textBgr = cv::Vec3b(el.color.b, el.color.g, el.color.r);
     spec.fontSizePx = el.fontSize;
     spec.fontWeight = el.replaceFontWeight;
-    spec.fontClass = static_cast<TextReplaceFontClass>(std::clamp(el.replaceFontClass, 0, 2));
+    spec.fontClass = static_cast<TextReplaceFontClass>(std::clamp(el.replaceFontClass, 0, 3));
+    spec.customFontFamilyUtf8 = el.replaceFontFamily;
     spec.offsetX = el.replaceOffsetX;
     spec.offsetY = el.replaceOffsetY;
     spec.bgMode = static_cast<TextReplaceBgMode>(std::clamp(el.replaceBgMode, 0, 2));

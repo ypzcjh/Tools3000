@@ -301,7 +301,8 @@ struct MarkupElement {
     std::string replaceOriginalText;
     cv::Rect replaceSourceRect{0, 0, 0, 0};
     std::vector<cv::Rect> replaceCharBoxes;
-    int replaceFontClass = 0;         // 0=UiSans, 1=Monospace, 2=Serif
+    int replaceFontClass = 0;         // 0=UiSans, 1=Monospace, 2=Serif, 3=Custom(用户自选系统字体)
+    std::string replaceFontFamily;    // replaceFontClass == 3 时的自定义字体家族名 (UTF-8)
     int replaceFontWeight = 400;      // 400 / 500 / 600 / 700
     float replaceOffsetX = 0.0f;
     float replaceOffsetY = 0.0f;

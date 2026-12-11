@@ -61,6 +61,13 @@ public:
                                            const PinContextMenuSnapshot& snapshot,
                                            std::function<bool()> isOwnerAlive = {});
 
+    /// 弹出纯「原位改字字体」微晶菜单（精选高频置顶 + 全量系统字体级联，供贴图改字浮岛复用）
+    PinMenuCommand showReplaceFontMenu(HWND ownerHwnd,
+                                       POINT anchorScreenPt,
+                                       const PinContextMenuSnapshot& snapshot,
+                                       const std::wstring& currentCustomFamily,
+                                       std::function<bool()> isOwnerAlive = {});
+
     /// 主动收起当前打开的菜单（若处于展开态）
     void dismiss() noexcept;
 

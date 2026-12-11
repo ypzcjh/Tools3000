@@ -914,19 +914,27 @@ void storeErasedPatchCache(uint64_t key, const cv::Rect& roi, const cv::Mat& pat
     }
 }
 
-const wchar_t* resolveFontFamilyName(TextReplaceFontClass fc) noexcept {
+const wchar_t* resolveFontFamilyName(TextReplaceFontClass fc, const wchar_t* customFamily = nullptr) noexcept {
+    if (fc == TextReplaceFontClass::Custom && customFamily && *customFamily) {
+        return customFamily;
+    }
     switch (fc) {
         case TextReplaceFontClass::Monospace: return L"Cascadia Mono";
         case TextReplaceFontClass::Serif:     return L"SimSun";
+        case TextReplaceFontClass::Custom:    return L"Microsoft YaHei UI"; // 自定义名为空时的安全回退
         case TextReplaceFontClass::UiSans:
         default:                              return L"Microsoft YaHei UI";
     }
 }
 
-const wchar_t* resolveFallbackFontFamilyName(TextReplaceFontClass fc) noexcept {
+const wchar_t* resolveFallbackFontFamilyName(TextReplaceFontClass fc, const wchar_t* customFamily = nullptr) noexcept {
+    if (fc == TextReplaceFontClass::Custom && customFamily && *customFamily) {
+        return customFamily; // 用户显式指定的字体本身就是首选，无需语义回退
+    }
     switch (fc) {
         case TextReplaceFontClass::Monospace: return L"Consolas";
         case TextReplaceFontClass::Serif:     return L"Georgia";
+        case TextReplaceFontClass::Custom:    return L"Segoe UI";
         case TextReplaceFontClass::UiSans:
         default:                              return L"Segoe UI";
     }
@@ -997,6 +1005,7 @@ ComPtr<IDWriteTextLayout> buildTextLayout(IDWriteFactory* dwrite,
                                           TextReplaceFontClass fontClass,
                                           float fontSizePx,
                                           int fontWeight,
+                                          const wchar_t* customFamily = nullptr,
                                           float* outBaseline = nullptr,
                                           float* outAdvanceW = nullptr,
                                           float* outLayoutH = nullptr) {
@@ -1004,13 +1013,13 @@ ComPtr<IDWriteTextLayout> buildTextLayout(IDWriteFactory* dwrite,
     if (!dwrite) return layout;
 
     ComPtr<IDWriteTextFormat> fmt;
-    const wchar_t* fam = resolveFontFamilyName(fontClass);
+    const wchar_t* fam = resolveFontFamilyName(fontClass, customFamily);
     if (FAILED(dwrite->CreateTextFormat(
             fam, nullptr, toDWriteWeight(fontWeight),
             DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
             fontSizePx, L"zh-CN", fmt.GetAddressOf())) || !fmt) {
         dwrite->CreateTextFormat(
-            resolveFallbackFontFamilyName(fontClass), nullptr, toDWriteWeight(fontWeight),
+            resolveFallbackFontFamilyName(fontClass, customFamily), nullptr, toDWriteWeight(fontWeight),
             DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
             fontSizePx, L"zh-CN", fmt.GetAddressOf());
     }
@@ -1068,13 +1077,17 @@ std::mutex g_probeCacheMutex;
 std::deque<ProbeCacheEntry> g_probeCache;
 constexpr size_t kMaxProbeCache = 48;
 
-uint64_t hashProbeKey(const std::wstring& text, TextReplaceFontClass fc, float fontSizePx, int fontWeight, bool darkBg) noexcept {
+uint64_t hashProbeKey(const std::wstring& text, TextReplaceFontClass fc, float fontSizePx, int fontWeight, bool darkBg,
+                      const wchar_t* customFamily = nullptr) noexcept {
     uint64_t h = 14695981039346656037ULL;
     auto mix = [&](uint64_t v) noexcept { h ^= v; h *= 1099511628211ULL; };
     mix(static_cast<uint64_t>(fc));
     mix(static_cast<uint64_t>(std::lround(fontSizePx * 4.0f)));
     mix(static_cast<uint64_t>(fontWeight));
     mix(darkBg ? 1ULL : 0ULL);
+    if (fc == TextReplaceFontClass::Custom && customFamily) {
+        for (const wchar_t* p = customFamily; *p; ++p) mix(static_cast<uint64_t>(*p));
+    }
     for (wchar_t ch : text) mix(static_cast<uint64_t>(ch));
     return h;
 }
@@ -1083,11 +1096,12 @@ RenderedGlyphProbe measureRenderedGlyphInk(const std::wstring& text,
                                            TextReplaceFontClass fontClass,
                                            float fontSizePx,
                                            int fontWeight,
-                                           bool darkBackground) {
+                                           bool darkBackground,
+                                           const wchar_t* customFamily = nullptr) {
     RenderedGlyphProbe probe{};
     if (text.empty() || fontSizePx < 6.0f) return probe;
 
-    const uint64_t key = hashProbeKey(text, fontClass, fontSizePx, fontWeight, darkBackground);
+    const uint64_t key = hashProbeKey(text, fontClass, fontSizePx, fontWeight, darkBackground, customFamily);
     {
         std::lock_guard<std::mutex> lock(g_probeCacheMutex);
         for (const auto& entry : g_probeCache) {
@@ -1101,7 +1115,8 @@ RenderedGlyphProbe measureRenderedGlyphInk(const std::wstring& text,
     float base = fontSizePx * 0.82f;
     float advW = fontSizePx;
     float layH = fontSizePx * 1.25f;
-    auto layout = buildTextLayout(fac.dwrite.Get(), text, fontClass, fontSizePx, fontWeight, &base, &advW, &layH);
+    auto layout = buildTextLayout(fac.dwrite.Get(), text, fontClass, fontSizePx, fontWeight,
+                                  customFamily, &base, &advW, &layH);
     if (!layout) return probe;
 
     probe.baseline = base;
@@ -1207,7 +1222,8 @@ ResolvedTextPlacement resolveTextPlacement(const ExtractedTextStyle& extracted,
                                            float fontSizePx,
                                            int fontWeight,
                                            float offsetX,
-                                           float offsetY) {
+                                           float offsetY,
+                                           const wchar_t* customFamily = nullptr) {
     ResolvedTextPlacement res{};
     auto& fac = threadFactories();
 
@@ -1217,14 +1233,14 @@ ResolvedTextPlacement resolveTextPlacement(const ExtractedTextStyle& extracted,
     if (fac.dwrite) {
         res.newLayout = buildTextLayout(
             fac.dwrite.Get(), wNew, fontClass, fontSizePx, fontWeight,
-            &res.dwriteBaseline, &res.measuredTextW, &res.measuredTextH);
+            customFamily, &res.dwriteBaseline, &res.measuredTextW, &res.measuredTextH);
     }
 
     // 用原文字（若空则用新文字或参考字符）在当前字体+字号+字重下实测真实墨水边界，
     // 实现与原图物理墨水中心/基线及左缘 0.1px 亚像素严丝合缝对齐
     const std::wstring alignSample = !wOrig.empty() ? wOrig : (!wNew.empty() ? wNew : L"中");
     const RenderedGlyphProbe alignProbe = measureRenderedGlyphInk(
-        alignSample, fontClass, fontSizePx, fontWeight, extracted.darkBackground);
+        alignSample, fontClass, fontSizePx, fontWeight, extracted.darkBackground, customFamily);
 
     const float origInkLeft = (extracted.inkRightX > extracted.inkLeftX)
         ? extracted.inkLeftX
@@ -2217,6 +2233,71 @@ ExtractedTextStyle TextReplaceEngine::extractStyle(const cv::Mat& canvas,
         }
     }
 
+    // 4b. 衬线体自动判定（宋体/楷体/Georgia 系横细竖粗，黑体系笔画均匀）：
+    // 以字色对比度归一化的软墨图做亚像素笔画测厚——行内短水平游程求和 = 竖笔画宽度，
+    // 列内短垂直游程求和 = 横笔画厚度；1px 量化误差被亚像素求和天然消除。
+    // 宋体系横竖对比约 0.35~0.65，Georgia/Times 约 0.55~0.70，黑体系均匀 0.80+，阈值取 0.72。
+    if (st.fontClass == TextReplaceFontClass::UiSans && (inkBot - inkTop) >= 12) {
+        cv::Mat softFg;
+        diffMap.convertTo(softFg, CV_32F);
+        softFg *= 1.0f / static_cast<float>((std::max)(1, coreDiffRef));
+        cv::min(softFg, 1.0f, softFg);
+
+        const int maxStroke = (std::max)(3, (inkBot - inkTop + 1) / 2);
+        std::vector<float> vThicks; // 竖笔画宽度样本（行内短水平游程）
+        std::vector<float> hThicks; // 横笔画厚度样本（列内短垂直游程）
+        vThicks.reserve(256);
+        hThicks.reserve(256);
+        for (int r = inkTop; r <= inkBot; ++r) {
+            const uint8_t* mRow = fgMask.ptr<uint8_t>(r);
+            const float* sRow = softFg.ptr<float>(r);
+            int runL = -1;
+            for (int c = inkLeft; c <= inkRight + 1; ++c) {
+                const bool on = (c <= inkRight) && mRow[c];
+                if (on) {
+                    if (runL < 0) runL = c;
+                } else if (runL >= 0) {
+                    if (c - runL <= maxStroke) {
+                        float sum = 0.0f;
+                        for (int cc = (std::max)(inkLeft, runL - 1); cc <= (std::min)(inkRight, c); ++cc) sum += sRow[cc];
+                        if (sum > 0.4f && sum <= static_cast<float>(maxStroke) + 2.0f) vThicks.push_back(sum);
+                    }
+                    runL = -1;
+                }
+            }
+        }
+        for (int c = inkLeft; c <= inkRight; ++c) {
+            int runT = -1;
+            for (int r = inkTop; r <= inkBot + 1; ++r) {
+                const bool on = (r <= inkBot) && fgMask.ptr<uint8_t>(r)[c];
+                if (on) {
+                    if (runT < 0) runT = r;
+                } else if (runT >= 0) {
+                    if (r - runT <= maxStroke) {
+                        float sum = 0.0f;
+                        for (int rr = (std::max)(inkTop, runT - 1); rr <= (std::min)(inkBot, r); ++rr) {
+                            sum += softFg.ptr<float>(rr)[c];
+                        }
+                        if (sum > 0.4f && sum <= static_cast<float>(maxStroke) + 2.0f) hThicks.push_back(sum);
+                    }
+                    runT = -1;
+                }
+            }
+        }
+        if (vThicks.size() >= 12 && hThicks.size() >= 12) {
+            const auto medianOf = [](std::vector<float>& v) {
+                const size_t mid = v.size() / 2;
+                std::nth_element(v.begin(), v.begin() + static_cast<ptrdiff_t>(mid), v.end());
+                return v[mid];
+            };
+            const float vT = medianOf(vThicks);
+            const float hT = medianOf(hThicks);
+            if (vT >= 1.2f && hT / (std::max)(1.0f, vT) <= 0.72f) {
+                st.fontClass = TextReplaceFontClass::Serif;
+            }
+        }
+    }
+
     // 5. Render-and-Match 物理闭环反解精确字号（宽度 + 高度双约束，精度 ±0.25px，根治高估虚胖 20% 顽疾）
     const float actualInkW = (std::max)(1.0f, st.inkRightX - st.inkLeftX);
     const float actualInkH = (std::max)(6.0f, st.inkBottomY - st.inkTopY);
@@ -2327,13 +2408,16 @@ cv::Rect TextReplaceEngine::renderReplacement(cv::Mat& canvas, const TextReplace
     const float fontSizePx = std::clamp(spec.styleInitialized ? spec.fontSizePx : extracted.fontSizePx, 8.0f, 160.0f);
     const int fontWeight = spec.styleInitialized ? spec.fontWeight : extracted.fontWeight;
     const TextReplaceFontClass fontClass = spec.styleInitialized ? spec.fontClass : extracted.fontClass;
+    const std::wstring wCustomFam = (fontClass == TextReplaceFontClass::Custom)
+        ? tools3000::core::WinUtils::utf8ToWstring(spec.customFontFamilyUtf8) : std::wstring();
+    const wchar_t* customFamily = wCustomFam.empty() ? nullptr : wCustomFam.c_str();
 
     const std::wstring wOrig = tools3000::core::WinUtils::utf8ToWstring(spec.originalTextUtf8);
     const std::wstring wNew = tools3000::core::WinUtils::utf8ToWstring(spec.newTextUtf8);
 
     // 1. 统一物理墨水对齐测算（与编辑态 GPU 叠加层 100% 共享坐标）
     const ResolvedTextPlacement place = resolveTextPlacement(
-        extracted, origRoi, wOrig, wNew, fontClass, fontSizePx, fontWeight, spec.offsetX, spec.offsetY);
+        extracted, origRoi, wOrig, wNew, fontClass, fontSizePx, fontWeight, spec.offsetX, spec.offsetY, customFamily);
 
     // 2. 计算擦除区域与背景还原（带 0ms 缓存，编辑打字 60FPS 零延迟）
     const bool useAiEngine =
@@ -2830,7 +2914,7 @@ cv::Rect TextReplaceEngine::renderReplacement(cv::Mat& canvas, const TextReplace
                 : std::clamp(fontSizePx * 0.14f, 1.0f, 3.0f);
 
             const RenderedGlyphProbe newInkProbe = measureRenderedGlyphInk(
-                wNew, fontClass, fontSizePx, fontWeight, extracted.darkBackground);
+                wNew, fontClass, fontSizePx, fontWeight, extracted.darkBackground, customFamily);
             float newInkRight = newInkProbe.valid
                 ? (place.drawTextX + newInkProbe.inkRight)
                 : (place.drawTextX + place.measuredTextW);
@@ -2987,11 +3071,14 @@ TextReplaceEditOverlayMetrics TextReplaceEngine::computeEditOverlayMetrics(const
     const float fontSizePx = std::clamp(spec.styleInitialized ? spec.fontSizePx : extracted.fontSizePx, 8.0f, 160.0f);
     const int fontWeight = spec.styleInitialized ? spec.fontWeight : extracted.fontWeight;
     const TextReplaceFontClass fontClass = spec.styleInitialized ? spec.fontClass : extracted.fontClass;
+    const std::wstring wCustomFam = (fontClass == TextReplaceFontClass::Custom)
+        ? tools3000::core::WinUtils::utf8ToWstring(spec.customFontFamilyUtf8) : std::wstring();
+    const wchar_t* customFamily = wCustomFam.empty() ? nullptr : wCustomFam.c_str();
 
     const std::wstring wOrig = tools3000::core::WinUtils::utf8ToWstring(spec.originalTextUtf8);
     const std::wstring wNew = tools3000::core::WinUtils::utf8ToWstring(spec.newTextUtf8);
     const ResolvedTextPlacement place = resolveTextPlacement(
-        extracted, origRoi, wOrig, wNew, fontClass, fontSizePx, fontWeight, spec.offsetX, spec.offsetY);
+        extracted, origRoi, wOrig, wNew, fontClass, fontSizePx, fontWeight, spec.offsetX, spec.offsetY, customFamily);
 
     out.valid = true;
     out.darkBackground = extracted.darkBackground;
@@ -3001,7 +3088,7 @@ TextReplaceEditOverlayMetrics TextReplaceEngine::computeEditOverlayMetrics(const
     // 1:1 刚体紧贴当前新文字实际位置与尺寸（彻底解除与旧擦除框 origRoi 的绑死拉伸！拖到哪框就跟到哪）
     const std::wstring boxSample = !wNew.empty() ? wNew : (!wOrig.empty() ? wOrig : L"中");
     const RenderedGlyphProbe boxProbe = measureRenderedGlyphInk(
-        boxSample, fontClass, fontSizePx, fontWeight, extracted.darkBackground);
+        boxSample, fontClass, fontSizePx, fontWeight, extracted.darkBackground, customFamily);
 
     const float visualTop = boxProbe.valid
         ? (place.drawTextY + boxProbe.inkTop)
@@ -3072,10 +3159,13 @@ size_t TextReplaceEngine::hitTestCaretIndex(const cv::Mat& cleanCanvas,
     const float fontSizePx = std::clamp(spec.styleInitialized ? spec.fontSizePx : extracted.fontSizePx, 8.0f, 160.0f);
     const int fontWeight = spec.styleInitialized ? spec.fontWeight : extracted.fontWeight;
     const TextReplaceFontClass fontClass = spec.styleInitialized ? spec.fontClass : extracted.fontClass;
+    const std::wstring wCustomFam = (fontClass == TextReplaceFontClass::Custom)
+        ? tools3000::core::WinUtils::utf8ToWstring(spec.customFontFamilyUtf8) : std::wstring();
+    const wchar_t* customFamily = wCustomFam.empty() ? nullptr : wCustomFam.c_str();
 
     const std::wstring wOrig = tools3000::core::WinUtils::utf8ToWstring(spec.originalTextUtf8);
     const ResolvedTextPlacement place = resolveTextPlacement(
-        extracted, origRoi, wOrig, wNew, fontClass, fontSizePx, fontWeight, spec.offsetX, spec.offsetY);
+        extracted, origRoi, wOrig, wNew, fontClass, fontSizePx, fontWeight, spec.offsetX, spec.offsetY, customFamily);
     if (!place.newLayout) return wNew.size();
 
     BOOL isTrailing = FALSE;

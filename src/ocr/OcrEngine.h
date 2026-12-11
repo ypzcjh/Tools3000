@@ -36,6 +36,16 @@ struct OcrResult {
     int layoutRegionId = 0;
     /// 严格水平对齐的逻辑行 ID（同区域且基线严格对齐时共享同一 ID，用于整行悬停高亮）
     int alignedRowId = -1;
+
+    // ── 原位工作台视觉 DNA（可选，呈现层按需填充；全零/空 = 未分析，渲染端回退估算） ──
+    /// 行文字前景色 (B, G, R)
+    cv::Vec3b textBgr{0, 0, 0};
+    /// 逆向克隆的视觉字号（px，与原图物理像素同尺度；0 = 未分析）
+    float fontSizePx = 0.0f;
+    /// 视觉字重 (400/500/600/700；0 = 未分析)
+    int fontWeight = 0;
+    /// 用户在文本窗格编辑本行后置位（提示画布需同步该行文本）
+    bool textEditedByUser = false;
 };
 
 struct OcrQrResult {

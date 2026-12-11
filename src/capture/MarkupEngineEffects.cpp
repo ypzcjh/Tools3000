@@ -3321,7 +3321,8 @@ public:
         spec.textBgr = cv::Vec3b(element.color.b, element.color.g, element.color.r);
         spec.fontSizePx = element.fontSize;
         spec.fontWeight = element.replaceFontWeight;
-        spec.fontClass = static_cast<TextReplaceFontClass>(std::clamp(element.replaceFontClass, 0, 2));
+        spec.fontClass = static_cast<TextReplaceFontClass>(std::clamp(element.replaceFontClass, 0, 3));
+        spec.customFontFamilyUtf8 = element.replaceFontFamily;
         spec.offsetX = element.replaceOffsetX;
         spec.offsetY = element.replaceOffsetY;
         spec.bgMode = static_cast<TextReplaceBgMode>(std::clamp(element.replaceBgMode, 0, 2));

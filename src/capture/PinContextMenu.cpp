@@ -164,6 +164,16 @@ PinMenuCommand PinContextMenu::showTranslateTargetMenu(HWND ownerHwnd,
                         nullptr, std::move(isOwnerAlive));
 }
 
+PinMenuCommand PinContextMenu::showReplaceFontMenu(HWND ownerHwnd,
+                                                   POINT anchorScreenPt,
+                                                   const PinContextMenuSnapshot& snapshot,
+                                                   const std::wstring& currentCustomFamily,
+                                                   std::function<bool()> isOwnerAlive) {
+    const PinContextMenuData fontData = PinContextMenuBuilder::buildReplaceFontMenu(snapshot, currentCustomFamily);
+    return runModalMenu(ownerHwnd, anchorScreenPt, fontData, snapshot,
+                        nullptr, std::move(isOwnerAlive));
+}
+
 bool PinContextMenu::ensureGraphicsResources(float dpiScale, bool isChinese) {
     const float safeScale = std::clamp(dpiScale > 0.0f ? dpiScale : 1.0f, 1.0f, 4.0f);
 

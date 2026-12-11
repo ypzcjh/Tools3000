@@ -791,10 +791,34 @@ void OcrResultWindow::renderCanvasPane(const D2D1_RECT_F& canvasPane, bool chine
                     if (!lineW.empty()) {
                         const float boxW = (std::max)(12.0f * scale, boxRc.right - boxRc.left);
                         const float boxH = (std::max)(12.0f * scale, boxRc.bottom - boxRc.top);
-                        const float fontSize = std::clamp(boxH * 0.78f, 10.5f * scale, 44.0f * scale);
+                        // 优先使用逆向克隆的行视觉 DNA（字号/字重/字色与原图 1:1）；无 DNA 回退框高估算
+                        const bool hasDna = line.fontSizePx > 0.0f && line.fontWeight >= 400;
+                        const float dnaFontPx = hasDna
+                            ? (std::max)(8.0f * scale, line.fontSizePx * imgScale)
+                            : 0.0f;
+                        const float fontSize = hasDna
+                            ? std::clamp(dnaFontPx, 8.0f * scale, 72.0f * scale)
+                            : std::clamp(boxH * 0.78f, 10.5f * scale, 44.0f * scale);
+                        const DWRITE_FONT_WEIGHT dnaWeight = hasDna
+                            ? ((line.fontWeight >= 650) ? DWRITE_FONT_WEIGHT_BOLD
+                               : (line.fontWeight >= 550) ? DWRITE_FONT_WEIGHT_SEMI_BOLD
+                               : (line.fontWeight >= 460) ? DWRITE_FONT_WEIGHT_MEDIUM
+                               : DWRITE_FONT_WEIGHT_REGULAR)
+                            : DWRITE_FONT_WEIGHT_MEDIUM;
+                        Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> lineBrush;
+                        ID2D1Brush* drawBrush = m_brushText.Get();
+                        if (hasDna) {
+                            const float r = static_cast<float>(line.textBgr[2]) / 255.0f;
+                            const float g = static_cast<float>(line.textBgr[1]) / 255.0f;
+                            const float b = static_cast<float>(line.textBgr[0]) / 255.0f;
+                            if (SUCCEEDED(m_renderTarget->CreateSolidColorBrush(
+                                    D2D1::ColorF(r, g, b, 0.96f), lineBrush.GetAddressOf())) && lineBrush) {
+                                drawBrush = lineBrush.Get();
+                            }
+                        }
                         Microsoft::WRL::ComPtr<IDWriteTextFormat> fmt;
                         if (SUCCEEDED(m_dwriteFactory->CreateTextFormat(
-                                uiFont, nullptr, DWRITE_FONT_WEIGHT_MEDIUM,
+                                uiFont, nullptr, dnaWeight,
                                 DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
                                 fontSize, localeName, &fmt)) && fmt) {
                             fmt->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
@@ -812,7 +836,7 @@ void OcrResultWindow::renderCanvasPane(const D2D1_RECT_F& canvasPane, bool chine
                                 }
                                 m_renderTarget->DrawTextLayout(
                                     D2D1::Point2F(boxRc.left, boxRc.top - 1.0f * scale),
-                                    layout.Get(), m_brushText.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                                    layout.Get(), drawBrush, D2D1_DRAW_TEXT_OPTIONS_CLIP);
                             }
                         }
                     }

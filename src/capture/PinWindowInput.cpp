@@ -187,6 +187,10 @@ void executePinContextMenuCommand(PinWindow* self, HWND hwnd, const PinMenuComma
         case PinMenuAction::SetOcrScriptMode:
             self->setOcrScriptModeOverride(PinOcrScriptParam::toModeString(cmd.param));
             break;
+        case PinMenuAction::SetReplaceFontFamily:
+        case PinMenuAction::SetReplaceFontFamilyExtra:
+            self->applyReplaceFontFamilySelection(cmd.extraUtf8);
+            break;
         case PinMenuAction::SaveImage:
             if (hwnd && IsWindow(hwnd)) {
                 savePinnedImage(hwnd, self->activeDisplayImage());
@@ -366,6 +370,57 @@ void PinWindow::showTranslateTargetPopupMenu(POINT screenPt) {
         aliveSelf->m_hoverTranslateBarBtn = PinTranslateBarButton::None;
         executePinContextMenuCommand(aliveSelf.get(), aliveSelf->hwnd(), cmd);
     }
+}
+
+void PinWindow::showReplaceFontFamilyMenu() {
+    if (!m_hwnd || !IsWindow(m_hwnd) || m_editingTextReplaceIdx < 0 ||
+        m_editingTextReplaceIdx >= static_cast<int>(m_markupElements.size())) {
+        return;
+    }
+    focusWindow();
+    auto& el = m_markupElements[static_cast<size_t>(m_editingTextReplaceIdx)];
+    const std::wstring currentCustom = tools3000::core::WinUtils::utf8ToWstring(el.replaceFontFamily);
+
+    // 锚定在字体浮岛按钮下方（客户区坐标 -> 屏幕物理坐标）；外置浮岛条模式下按钮矩形为空，回退光标位置
+    POINT screenPt{};
+    if (m_btnTrFamilyRect.right > m_btnTrFamilyRect.left) {
+        screenPt = POINT{
+            static_cast<LONG>(m_btnTrFamilyRect.left),
+            static_cast<LONG>(m_btnTrFamilyRect.bottom + 6.0f)};
+        ClientToScreen(m_hwnd, &screenPt);
+    } else {
+        GetCursorPos(&screenPt);
+    }
+
+    std::weak_ptr<PinWindow> weakSelf = weak_from_this();
+    PinContextMenuSnapshot snapshot = buildPinContextMenuSnapshot(this);
+    snapshot.activeReplaceFontFamilyUtf8 = el.replaceFontFamily;
+    const PinMenuCommand cmd = PinContextMenu::instance().showReplaceFontMenu(
+        m_hwnd,
+        screenPt,
+        snapshot,
+        currentCustom,
+        [weakSelf]() {
+            const auto locked = weakSelf.lock();
+            return locked && locked->isAlive() && locked->hwnd() && IsWindow(locked->hwnd());
+        });
+    if (auto aliveSelf = weakSelf.lock();
+        aliveSelf && aliveSelf->isAlive() && aliveSelf->hwnd() && IsWindow(aliveSelf->hwnd())) {
+        executePinContextMenuCommand(aliveSelf.get(), aliveSelf->hwnd(), cmd);
+    }
+}
+
+void PinWindow::applyReplaceFontFamilySelection(const std::string& familyUtf8) {
+    if (m_editingTextReplaceIdx < 0 ||
+        m_editingTextReplaceIdx >= static_cast<int>(m_markupElements.size())) {
+        return;
+    }
+    auto& el = m_markupElements[static_cast<size_t>(m_editingTextReplaceIdx)];
+    el.replaceFontFamily = familyUtf8;
+    // 空家族名 = 精选列表「默认字体」项：回到引擎 UiSans 语义栈；非空 = Custom 自选系统字体
+    el.replaceFontClass = familyUtf8.empty() ? 0 : 3;
+    el.textLastCaretTick = GetTickCount();
+    recompositeMarkupPreservingOcr();
 }
 
 void PinWindow::clearTranslateBarState() noexcept {
@@ -687,7 +742,19 @@ void PinWindow::executeInteractiveButton(int btnId, int clientX, int clientY, bo
                         : ((el.replaceFontWeight < 600) ? 600
                         : ((el.replaceFontWeight < 700) ? 700 : 400));
                 } else if (btnId == kPinBtnTrFamily) {
-                    el.replaceFontClass = (el.replaceFontClass + 1) % 3;
+                    // 4 态循环: UiSans -> Monospace -> Serif -> Custom(用户自选系统字体) -> UiSans
+                    // 进入 Custom 态时弹出全量系统字体菜单供选择；取消且无历史自选字体则回退 UiSans
+                    el.replaceFontClass = (el.replaceFontClass + 1) % 4;
+                    if (el.replaceFontClass == 3 && el.replaceFontFamily.empty()) {
+                        showReplaceFontFamilyMenu();
+                        if (m_editingTextReplaceIdx >= 0 &&
+                            m_editingTextReplaceIdx < static_cast<int>(m_markupElements.size())) {
+                            auto& elRef = m_markupElements[static_cast<size_t>(m_editingTextReplaceIdx)];
+                            if (elRef.replaceFontClass == 3 && elRef.replaceFontFamily.empty()) {
+                                elRef.replaceFontClass = 0;
+                            }
+                        }
+                    }
                 } else if (btnId == kPinBtnTrBgMode) {
                     el.replaceBgMode = (el.replaceBgMode + 1) % 3;
                     if (el.replaceBgMode == 2 && !AiInpaintEngine::instance().isModelInstalled()) {

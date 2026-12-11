@@ -10,6 +10,7 @@
 #include "capture/PinWindowInternal.h"
 #include "core/i18n/UiI18n.h"
 #include "capture/CaptureVectorIcons.h"
+#include "capture/MarkupFontCatalog.h"
 #include "capture/FloatingGlassBar.h"
 #include "capture/PinContextMenu.h"
 #include "capture/PinGroupBarOverlay.h"
@@ -1413,9 +1414,16 @@ void PinWindow::render() {
                     : ((ed.replaceFontWeight >= 550) ? (tools3000::core::trWCstrFor(isZh, L"半粗", L"Semi"))
                     : ((ed.replaceFontWeight >= 460) ? (tools3000::core::trWCstrFor(isZh, L"中等", L"Med"))
                     : (tools3000::core::trWCstrFor(isZh, L"常规", L"Reg"))));
+                // 字体浮岛标签：3 内置类 + 第 4 态 Custom 显示当前自选字体短名（全量系统字体）
+                std::wstring famCustomLbl;
+                if (ed.replaceFontClass == 3) {
+                    famCustomLbl = MarkupFontCatalog::shortDisplayName(
+                        tools3000::core::WinUtils::utf8ToWstring(ed.replaceFontFamily), isZh);
+                }
                 const wchar_t* famLbl = (ed.replaceFontClass == 1) ? (tools3000::core::trWCstrFor(isZh, L"等宽", L"Mono"))
                     : ((ed.replaceFontClass == 2) ? (tools3000::core::trWCstrFor(isZh, L"宋体", L"Serif"))
-                    : (tools3000::core::trWCstrFor(isZh, L"无衬线", L"Sans")));
+                    : ((ed.replaceFontClass == 3) ? famCustomLbl.c_str()
+                    : (tools3000::core::trWCstrFor(isZh, L"无衬线", L"Sans"))));
                 const wchar_t* bgLbl = (ed.replaceBgMode == 1) ? (tools3000::core::trWCstrFor(isZh, L"平面底", L"Plane"))
                     : ((ed.replaceBgMode == 2) ? (tools3000::core::trWCstrFor(isZh, L"AI修复", L"AI Fill"))
                     : (tools3000::core::trWCstrFor(isZh, L"智能底", L"Auto")));
@@ -1429,7 +1437,7 @@ void PinWindow::render() {
                 const float wSize = 36.0f * dpiScale;
                 const float wInc = 24.0f * dpiScale;
                 const float wWgt = 44.0f * dpiScale;
-                const float wFam = 52.0f * dpiScale;
+                const float wFam = (ed.replaceFontClass == 3 ? 68.0f : 52.0f) * dpiScale;
                 const float wBg  = 54.0f * dpiScale;
                 const float wReflow = showReflowBtn ? (46.0f * dpiScale) : 0.0f;
                 const float wDone = 48.0f * dpiScale;
@@ -1475,7 +1483,7 @@ void PinWindow::render() {
                     pushTr(-1, sizeStr, 36.0f, false, false, true);
                     pushTr(kPinBtnTrFontInc, L"A+", 26.0f);
                     pushTr(kPinBtnTrWeight, weightLbl, 44.0f);
-                    pushTr(kPinBtnTrFamily, famLbl, 52.0f);
+                    pushTr(kPinBtnTrFamily, famLbl, ed.replaceFontClass == 3 ? 68.0f : 52.0f);
                     pushTr(kPinBtnTrBgMode, bgLbl, 54.0f);
                     if (showReflowBtn) {
                         pushTr(kPinBtnTrReflow, reflowLbl, 46.0f, false, ed.replaceReflowRight);

@@ -115,6 +115,8 @@ enum class PinMenuAction {
     ToggleTextSelectionMode,
     SelectAllText,
     SetOcrScriptMode,       // param = PinOcrScriptParam (0=auto, 1=cjk, 2=japan, 3=korean, 4=cyrillic, 5=latin)
+    SetReplaceFontFamily,   // param = 精选字体索引 (0..N-1 -> MarkupFontCatalog::curatedFonts())；extra = UTF-8 家族名
+    SetReplaceFontFamilyExtra, // param = -1，extra = UTF-8 家族名（全量系统字体项）
     SaveImage,
     ResetScale,
     RotateRight90,
@@ -247,10 +249,11 @@ namespace PinTranslateTargetParam {
 struct PinMenuCommand {
     PinMenuAction action = PinMenuAction::None;
     int param = 0;
+    std::string extraUtf8; // SetReplaceFontFamily* 动作的自定义字体家族名 (UTF-8)
 
-    constexpr bool isValid() const noexcept { return action != PinMenuAction::None; }
-    constexpr bool operator==(const PinMenuCommand& other) const noexcept {
-        return action == other.action && param == other.param;
+    bool isValid() const noexcept { return action != PinMenuAction::None; }
+    bool operator==(const PinMenuCommand& other) const noexcept {
+        return action == other.action && param == other.param && extraUtf8 == other.extraUtf8;
     }
 };
 
@@ -269,6 +272,7 @@ struct PinContextMenuSnapshot {
     bool isTranslationInFlight = false;
     std::string activeTranslateTargetLang = "auto";
     std::string activeOcrScriptMode = "auto";
+    std::string activeReplaceFontFamilyUtf8; // 原位改字当前自定义字体家族名 (UTF-8，空 = 未选)
     bool hasOcrScriptOverride = false;
     std::wstring ocrEngineBadge;
     bool engineIsV6 = false;
@@ -429,6 +433,10 @@ public:
 
     /// 构建纯「翻译目标语言」弹出菜单（与右键级联子菜单 100% 同源，供底部翻译微晶条直弹复用）
     static PinContextMenuData buildTranslateTargetMenu(const PinContextMenuSnapshot& snap);
+
+    /// 构建纯「原位改字字体」弹出菜单（精选高频置顶 + 全量系统字体懒枚举，供贴图改字浮岛复用）
+    static PinContextMenuData buildReplaceFontMenu(const PinContextMenuSnapshot& snap,
+                                                   const std::wstring& currentCustomFamily);
 
     /// 解析当前「识别语言 (OCR)」短微标（供右键微标与底部翻译微晶条 100% 同源复用）
     static std::wstring resolveOcrScriptShortLabel(const PinContextMenuSnapshot& snap);

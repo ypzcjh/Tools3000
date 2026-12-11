@@ -175,6 +175,10 @@ public:
     void showGroupPopupMenu(POINT screenPt);
     void showOcrScriptPopupMenu(POINT screenPt);
     void showTranslateTargetPopupMenu(POINT screenPt);
+    /// 弹出「原位改字字体」全量系统字体微晶菜单（改字浮岛字体按钮第 4 态 Custom 触发）
+    void showReplaceFontFamilyMenu();
+    /// 应用菜单选中的自定义字体家族 (UTF-8, 空串 = 应用默认栈)，置 fontClass=Custom 并实时重合成
+    void applyReplaceFontFamilySelection(const std::string& familyUtf8);
 
     /// 重新进入标注编辑模式
     void editMarkup();

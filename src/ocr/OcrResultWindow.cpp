@@ -613,6 +613,18 @@ void OcrResultWindow::syncFullTextFromLines() {
         m_rawUnmergedWide = m_wideText;
         m_rawUnmergedText = m_text;
     }
+    // 文本精修列表与原位画布同源同步：行数未变（行内编辑，最常见）时按行序回写
+    // m_ocrLines，CleanLayout 画布实时显示用户改后的文字；行数变了（增删行/换行）
+    // 无法可靠对齐坐标，保留原行文本不回写（画布显示原图识别结果，属安全降级）。
+    if (m_lines.size() == m_ocrLines.size()) {
+        for (size_t i = 0; i < m_ocrLines.size(); ++i) {
+            const std::string edited = tools3000::core::WinUtils::wstringToUtf8(m_lines[i].text);
+            if (edited != m_ocrLines[i].text) {
+                m_ocrLines[i].text = edited;
+                m_ocrLines[i].textEditedByUser = true;
+            }
+        }
+    }
 }
 
 void OcrResultWindow::pushEditUndo() {
@@ -636,6 +648,16 @@ bool OcrResultWindow::undoEdit() {
     }
     m_editedSinceModeSwitch = true;
     rebuildTextLayout();
+    // 撤销后同样按行序同步回 m_ocrLines，保证画布与文本列表一致
+    if (m_lines.size() == m_ocrLines.size()) {
+        for (size_t i = 0; i < m_ocrLines.size(); ++i) {
+            const std::string edited = tools3000::core::WinUtils::wstringToUtf8(m_lines[i].text);
+            if (edited != m_ocrLines[i].text) {
+                m_ocrLines[i].text = edited;
+                m_ocrLines[i].textEditedByUser = true;
+            }
+        }
+    }
     if (!m_lines.empty() && m_selCaret.isValid()) {
         m_selCaret.line = std::clamp(m_selCaret.line, 0, static_cast<int>(m_lines.size()) - 1);
         m_selCaret.offset = (std::min)(m_selCaret.offset, static_cast<UINT32>(m_lines[m_selCaret.line].text.size()));

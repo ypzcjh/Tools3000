@@ -25,7 +25,8 @@ namespace tools3000::capture {
 enum class TextReplaceFontClass : int {
     UiSans    = 0, // 现代桌面无衬线 (Microsoft YaHei UI / Segoe UI / Noto Sans SC)
     Monospace = 1, // 等宽代码/终端字体 (Cascadia Mono / Consolas)
-    Serif     = 2  // 经典衬线/公文宋体 (SimSun / Georgia)
+    Serif     = 2, // 经典衬线/公文宋体 (SimSun / Georgia)
+    Custom    = 3  // 用户自选系统字体 (customFontFamilyUtf8 指定，覆盖全量系统字体)
 };
 
 /// 原位改字背景擦除策略
@@ -91,6 +92,7 @@ struct TextReplaceRenderSpec {
     float fontSizePx = 15.0f;
     int fontWeight = 400;
     TextReplaceFontClass fontClass = TextReplaceFontClass::UiSans;
+    std::string customFontFamilyUtf8; // fontClass == Custom 时生效，其余类别忽略
     float offsetX = 0.0f;
     float offsetY = 0.0f;
     TextReplaceBgMode bgMode = TextReplaceBgMode::Auto;

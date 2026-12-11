@@ -17,6 +17,7 @@
 #include "capture/CaptureHistory.h"
 #include "capture/OcrPresentationPolicy.h"
 #include "capture/PinWindow.h"
+#include "capture/TextReplaceEngine.h"
 #include "capture/TransientResultOverlay.h"
 #include "core/config/ConfigManager.h"
 #include "core/events/EventBus.h"
@@ -29,6 +30,7 @@
 #include "ocr/OcrResultWindow.h"
 
 #include <opencv2/core.hpp>
+#include <opencv2/imgproc.hpp>
 #include <windows.h>
 
 #include <memory>
@@ -40,6 +42,35 @@ namespace tools3000::capture {
 
 inline void releaseTranslatedWorkbenchMemory() {
     tools3000::core::WinUtils::trimWorkingSet();
+}
+
+/// 为 OCR 行提取 6 维视觉 DNA（字号/字重/字色），供原位工作台 CleanLayout 视图
+/// 按原图真实字体观感渲染（替代固定 UI 字体 + boxH*0.78 盲估算）。
+/// 每行 <1ms 纯 OpenCV/DirectWrite 软件探针；失败静默保留全零 DNA（渲染端回退旧估算路径）。
+inline void enrichOcrLinesWithVisualDna(const cv::Mat& sourceImage,
+                                        std::vector<tools3000::ocr::OcrResult>& lines) {
+    if (sourceImage.empty() || lines.empty()) return;
+    cv::Mat bgrCanvas;
+    if (sourceImage.channels() == 4) {
+        cv::cvtColor(sourceImage, bgrCanvas, cv::COLOR_BGRA2BGR);
+    } else if (sourceImage.channels() == 3) {
+        bgrCanvas = sourceImage;
+    } else {
+        return;
+    }
+    for (auto& line : lines) {
+        if (line.box.width <= 0 || line.box.height <= 0 || line.text.empty()) continue;
+        try {
+            const tools3000::capture::ExtractedTextStyle dna =
+                tools3000::capture::TextReplaceEngine::extractStyle(
+                    bgrCanvas, line.box, line.charBoxes, line.text);
+            line.textBgr = dna.textBgr;
+            line.fontSizePx = dna.fontSizePx;
+            line.fontWeight = dna.fontWeight;
+        } catch (...) {
+            // 单行分析失败不影响其余行；DNA 保持全零走旧回退
+        }
+    }
 }
 
 inline bool isEffectiveUiChinese() noexcept {
@@ -59,6 +90,7 @@ inline tools3000::ocr::OcrWorkbenchPayload buildOcrWorkbenchPayload(
     tools3000::ocr::OcrWorkbenchPayload payload{};
     payload.sourceImage = sourceImage.clone();
     payload.lines = std::move(page.lines);
+    enrichOcrLinesWithVisualDna(payload.sourceImage, payload.lines);
     payload.qrCodes = std::move(page.qrCodes);
     payload.engineSources = std::move(page.engineSources);
     payload.elapsedMs = page.elapsedMs;
